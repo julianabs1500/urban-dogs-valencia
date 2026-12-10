@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Administrador: tiene un documento admins/{su UID}. Se crea a mano en la consola de Firebase,
+    // nadie puede crearlo desde la web ni desde el panel.
+    function isAdmin() {
+      return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Lo que enseña la web: lo ve todo el mundo, lo cambia el panel
+    match /services/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /settings/{doc} { allow read: if true; allow write: if isAdmin() && doc != 'contador'; }
+
+    // Bloqueos de días y horas: solo el panel (la web pregunta las horas libres a la función)
+    match /bloqueos/{fecha} { allow read, write: if isAdmin(); }
+
+    // Reservas: tienen datos personales. Solo las crea la función, y solo las ve y cambia el panel
+    match /reservas/{id} {
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['numero', 'servicio', 'creada']);
+      allow create: if false;
+    }
+
+    // Todo lo demás (dias, contador…) queda cerrado
+    match /{document=**} { allow read, write: if false; }
+  }
+}
